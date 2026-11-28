@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MyGatePass — Apartment Visitor & Delivery Portal</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #f8fafc; color: #0f172a; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    .tabs button { padding: 0.5rem 1rem; margin-left: 0.5rem; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; border-radius: 6px; font-weight: 600; }
+    .tabs button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .card { background: #fff; padding: 1.5rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 0.25rem; }
+    input, select { width: 100%; padding: 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    button.primary { background: #2563eb; color: #fff; border: none; padding: 0.65rem 1.25rem; border-radius: 6px; font-weight: 600; cursor: pointer; margin-top: 1rem; }
+    .error { color: #dc2626; font-size: 0.875rem; margin-top: 0.5rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid #e2e8f0; }
+    .badge { padding: 0.25rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .Active { background: #dcfce7; color: #166534; }
+    .Checked-In { background: #dbeafe; color: #1e40af; }
+    .Expired { background: #fee2e2; color: #991b1b; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🏢 MyGatePass Portal</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-resident" class="active" aria-selected="true" onclick="switchRole('resident')">Resident View</button>
+      <button role="tab" id="tab-guard" aria-selected="false" onclick="switchRole('guard')">Security Guard View</button>
+    </div>
+  </header>
+
+  <!-- RESIDENT VIEW -->
+  <section id="view-resident" class="card">
+    <h2>Generate Visitor / Delivery Pass</h2>
+    <form id="pass-form" novalidate>
+      <div class="form-grid">
+        <div>
+          <label for="visitor-name">Visitor or Delivery Name *</label>
+          <input id="visitor-name" type="text" placeholder="e.g., Swiggy / Ramesh" />
+        </div>
+        <div>
+          <label for="flat-number">Flat Number *</label>
+          <input id="flat-number" type="text" placeholder="e.g., B-402" />
+        </div>
+        <div>
+          <label for="pass-type">Category</label>
+          <select id="pass-type">
+            <option value="Delivery">Delivery</option>
+            <option value="Guest">Guest</option>
+            <option value="Service">Maintenance / Service</option>
+          </select>
+        </div>
+        <div>
+          <label for="validity-mins">Valid For</label>
+          <select id="validity-mins">
+            <option value="30">30 Minutes</option>
+            <option value="120">2 Hours</option>
+            <option value="480">8 Hours</option>
+          </select>
+        </div>
+      </div>
+      <p id="form-error" class="error" role="alert"></p>
+      <button type="submit" class="primary">Generate 6-Digit Pass</button>
+    </form>
+  </section>
+
+  <!-- GUARD VIEW -->
+  <section id="view-guard" class="card hidden">
+    <h2>Security Gate Verification</h2>
+    <div style="display:flex; gap:0.5rem; max-width:400px;">
+      <input id="otp-input" type="text" maxlength="6" placeholder="Enter 6-digit Pass Code" aria-label="6-digit Pass Code" />
+      <button type="button" class="primary" style="margin-top:0;" onclick="verifyPass()">Verify & Check In</button>
+    </div>
+    <p id="guard-feedback" role="status" style="font-weight:600; margin-top:0.75rem;"></p>
+  </section>
+
+  <!-- PASS HISTORY LOG -->
+  <section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h2>Gate Passes Log</h2>
+      <input id="search-pass" type="search" placeholder="Search name, flat, or code..." style="max-width:250px;" oninput="renderTable()" />
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Pass Code</th>
+          <th>Visitor</th>
+          <th>Flat</th>
+          <th>Category</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="pass-table-body"></tbody>
+    </table>
+  </section>
+
+  <script>
+    const STORAGE_KEY = 'mygatepass_entries';
+
+    function getPasses() {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    }
+
+    function savePasses(passes) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(passes));
+    }
+
+    function switchRole(role) {
+      document.getElementById('view-resident').classList.toggle('hidden', role !== 'resident');
+      document.getElementById('view-guard').classList.toggle('hidden', role !== 'guard');
+      document.getElementById('tab-resident').classList.toggle('active', role === 'resident');
+      document.getElementById('tab-guard').classList.toggle('active', role === 'guard');
+      document.getElementById('tab-resident').setAttribute('aria-selected', role === 'resident');
+      document.getElementById('tab-guard').setAttribute('aria-selected', role === 'guard');
+      renderTable();
+    }
+
+    document.getElementById('pass-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('visitor-name').value.trim();
+      const flat = document.getElementById('flat-number').value.trim();
+      const type = document.getElementById('pass-type').value;
+      const mins = Number(document.getElementById('validity-mins').value);
+      const errorEl = document.getElementById('form-error');
+
+      if (!name || !flat) {
+        errorEl.textContent = 'Visitor name and flat number are required.';
+        return;
+      }
+      errorEl.textContent = '';
+
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const passes = getPasses();
+      passes.unshift({
+        code,
+        name,
+        flat,
+        type,
+        status: 'Active',
+        expiresAt: Date.now() + mins * 60 * 1000
+      });
+      savePasses(passes);
+      e.target.reset();
+      renderTable();
+    });
+
+    function verifyPass() {
+      const code = document.getElementById('otp-input').value.trim();
+      const feedback = document.getElementById('guard-feedback');
+      const passes = getPasses();
+      const entry = passes.find(p => p.code === code);
+
+      if (!entry) {
+        feedback.textContent = 'Invalid pass code.';
+        feedback.style.color = '#dc2626';
+        return;
+      }
+      if (Date.now() > entry.expiresAt) {
+        entry.status = 'Expired';
+        savePasses(passes);
+        renderTable();
+        feedback.textContent = `Pass ${code} has expired.`;
+        feedback.style.color = '#dc2626';
+        return;
+      }
+      if (entry.status === 'Checked-In') {
+        feedback.textContent = `Pass ${code} was already checked in.`;
+        feedback.style.color = '#d97706';
+        return;
+      }
+
+      entry.status = 'Checked-In';
+      savePasses(passes);
+      document.getElementById('otp-input').value = '';
+      feedback.textContent = `Welcome! ${entry.name} checked in for ${entry.flat}.`;
+      feedback.style.color = '#166534';
+      renderTable();
+    }
+
+    function renderTable() {
+      const query = document.getElementById('search-pass').value.toLowerCase();
+      const passes = getPasses().map(p => {
+        if (p.status === 'Active' && Date.now() > p.expiresAt) p.status = 'Expired';
+        return p;
+      });
+      savePasses(passes);
+
+      const tbody = document.getElementById('pass-table-body');
+      tbody.innerHTML = passes
+        .filter(p => p.name.toLowerCase().includes(query) || p.flat.toLowerCase().includes(query) || p.code.includes(query))
+        .map(p => `
+          <tr>
+            <td><strong>${p.code}</strong></td>
+            <td>${p.name}</td>
+            <td>${p.flat}</td>
+            <td>${p.type}</td>
+            <td><span class="badge ${p.status}">${p.status}</span></td>
+          </tr>
+        `).join('');
+    }
+
+    window.addEventListener('storage', renderTable);
+    renderTable();
+  </script>
+</body>
+</html>
